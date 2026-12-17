@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KnightSync Live Chessboard</title>
+    <style>
+      :root {
+        --bg: #12151a;
+        --surface: #181c23;
+        --surface-2: #1f2530;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.14);
+        --text: #f1f3f5;
+        --muted: #98a2b3;
+        --accent: #4e8762;
+        --accent-hover: #5a9b71;
+        --sq-light: #e8e1d3;
+        --sq-dark: #749275;
+        --sq-last-light: #dcd989;
+        --sq-last-dark: #a6b45a;
+        --sq-sel: #d8a948;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        min-height: 100dvh;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        padding: 8px 12px;
+      }
+
+      /* Main responsive container constrained tightly to board + panel (zero wasted whitespace) */
+      .app-frame {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: fit-content;
+        max-width: 100%;
+        height: calc(100dvh - 16px);
+      }
+
+      /* Slim single-row 42px top bar matching main container width */
+      .topbar {
+        height: 42px;
+        min-height: 42px;
+        padding: 0 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .brand {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .opening-inline {
+        font-size: 12px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: none;
+      }
+
+      .opening-eco {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 600;
+        color: #eae3d4;
+      }
+
+      .topbar-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .clock-presets {
+        display: none;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 6px;
+        background: #12151a;
+        border: 1px solid var(--border);
+      }
+
+      .clock-presets.visible {
+        display: inline-flex;
+      }
+
+      button {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+      }
+
+      button:hover:not(:disabled) {
+        background: #2a3240;
+      }
+
+      button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      button.active-toggle {
+        background: rgba(78, 135, 98, 0.22);
+        border-color: rgba(85, 139, 103, 0.7);
+        color: #fff;
+      }
+
+      button.preset-btn {
+        padding: 3px 7px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        border-radius: 4px;
+      }
+
+      button.preset-btn.selected {
+        background: #28313e;
+        color: #fff;
+      }
+
+      /* Board-First 2-Column Workspace */
+      .workspace {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: auto minmax(260px, 310px);
+        gap: 12px;
+        align-items: stretch;
+      }
+
+      .board-column {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      /* Player strips above & below board */
+      .player-strip {
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 2px 0 14px;
+      }
+
+      .player-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .swatch {
+        width: 11px;
+        height: 11px;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+
+      .swatch.w {
+        background: #eae3d4;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+      }
+
+      .swatch.b {
+        background: #252a34;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+      }
+
+      .player-name {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .turn-tag {
+        font-size: 11px;
+        font-weight: 600;
+        color: #6f9d7e;
+        display: none;
+        white-space: nowrap;
+      }
+
+      .turn-tag.active {
+        display: inline;
+      }
+
+      .captured-row {
+        font-size: 12px;
+        color: #9ba3b0;
+        letter-spacing: -0.05em;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+
+      .mat-adv {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: #cfd5df;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .player-clock {
+        display: none;
+        padding: 2px 8px;
+        border-radius: 5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        background: #161a21;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        flex-shrink: 0;
+      }
+
+      .player-clock.visible {
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .player-clock.running {
+        background: #242c38;
+        border-color: rgba(255, 255, 255, 0.2);
+        color: #fff;
+      }
+
+      /* Dominant Square Board + Flush 14px Eval Bar */
+      .board-composite {
+        --board-size: min(82dvh, 82vw, calc(100dvh - 122px), calc(100vw - 336px));
+        display: flex;
+        align-items: stretch;
+        width: calc(var(--board-size) + 14px);
+        height: var(--board-size);
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid var(--border-strong);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        background: #1b2029;
+      }
+
+      .board-composite.previewing {
+        border-color: rgba(212, 162, 78, 0.75);
+      }
+
+      /* Sleek 14px Chess.com-style eval bar flush on left edge */
+      .eval-wrap {
+        position: relative;
+        width: 14px;
+        flex: 0 0 14px;
+        background: #272c35;
+        border-right: 1px solid rgba(0, 0, 0, 0.35);
+        overflow: hidden;
+      }
+
+      .eval-white {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 50%;
+        background: #eae3d4;
+        transition: height 260ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .eval-label {
+        position: absolute;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 7.5px;
+        font-weight: 700;
+        letter-spacing: -0.05em;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+        padding: 3px 0;
+        line-height: 1;
+      }
+
+      .board-stage {
+        position: relative;
+        flex: 1;
+        width: var(--board-size);
+        height: var(--board-size);
+      }
+
+      .board {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr);
+        width: 100%;
+        height: 100%;
+        user-select: none;
+        touch-action: manipulation;
+      }
+
+      .arrow-layer {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 6;
+      }
+
+      .sq {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+
+      .sq.light {
+        background: var(--sq-light);
+        color: #506651;
+      }
+
+      .sq.dark {
+        background: var(--sq-dark);
+        color: #e8e1d3;
+      }
+
+      .sq.last.light {
+        background: var(--sq-last-light);
+      }
+
+      .sq.last.dark {
+        background: var(--sq-last-dark);
+      }
+
+      .sq.selected {
+        background: var(--sq-sel) !important;
+      }
+
+      .sq-highlight {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .sq.check::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle, rgba(220, 38, 38, 0.72) 0%, rgba(220, 38, 38, 0) 74%);
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      .sq svg.piece {
+        width: 85%;
+        height: 85%;
+        position: relative;
+        z-index: 3;
+        pointer-events: none;
+      }
+
+      .dot {
+        width: 28%;
+        height: 28%;
+        border-radius: 50%;
+        background: rgba(18, 21, 26, 0.28);
+        position: absolute;
+        z-index: 4;
+        pointer-events: none;
+      }
+
+      .ring {
+        width: 86%;
+        height: 86%;
+        border-radius: 50%;
+        border: 4px solid rgba(18, 21, 26, 0.32);
+        position: absolute;
+        z-index: 4;
+        pointer-events: none;
+      }
+
+      .coord {
+        position: absolute;
+        font-size: 10px;
+        font-weight: 700;
+        opacity: 0.85;
+        pointer-events: none;
+        z-index: 2;
+        line-height: 1;
+      }
+
+      .coord-rank {
+        top: 3px;
+        left: 3px;
+      }
+
+      .coord-file {
+        bottom: 3px;
+        right: 3px;
+      }
+
+      /* Floating Variation Stepper Bar */
+      .overlay-bar {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        z-index: 12;
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: rgba(18, 21, 26, 0.94);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(212, 162, 78, 0.48);
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      }
+
+      .overlay-info {
+        font-size: 12px;
+        color: #eae3d4;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .overlay-step {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #d4a24e;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .overlay-btns {
+        display: flex;
+        gap: 5px;
+      }
+
+      .overlay-btns button {
+        min-height: 34px;
+        padding: 5px 10px;
+      }
+
+      /* Compact Right-Hand Panel */
+      .side-panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .panel-status {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .status-title {
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .eval-readout {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+        font-weight: 600;
+        color: #eae3d4;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+
+      .panel-meta {
+        font-size: 11.5px;
+        color: var(--muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+
+      .moves-box {
+        flex: 1;
+        min-height: 120px;
+        overflow-y: auto;
+        background: #12151a;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 6px;
+      }
+
+      .moves-empty {
+        padding: 20px 12px;
+        text-align: center;
+        font-size: 12px;
+        color: #6e7785;
+      }
+
+      .move-row {
+        display: grid;
+        grid-template-columns: 32px 1fr 1fr;
+        padding: 4px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      }
+
+      .move-num {
+        color: #6e7785;
+      }
+
+      .move-w {
+        color: var(--text);
+      }
+
+      .move-b {
+        color: #c8cfd9;
+      }
+
+      .action-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .action-grid button {
+        min-height: 36px;
+      }
+
+      .san-form {
+        display: flex;
+        gap: 6px;
+      }
+
+      .san-input {
+        flex: 1;
+        min-width: 0;
+        background: #12151a;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        padding: 6px 8px;
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .san-input:focus {
+        border-color: var(--accent);
+      }
+
+      .panel-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--muted);
+        padding-top: 6px;
+        border-top: 1px solid var(--border);
+      }
+
+      .error-bar {
+        font-size: 11.5px;
+        color: #fda4af;
+        background: rgba(214, 84, 92, 0.12);
+        border: 1px solid rgba(214, 84, 92, 0.3);
+        border-radius: 6px;
+        padding: 6px 8px;
+        display: none;
+      }
+
+      .promo-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.65);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 30;
+      }
+
+      .promo-card {
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        padding: 12px;
+        display: flex;
+        gap: 8px;
+      }
+
+      .promo-btn {
+        width: 52px;
+        height: 52px;
+        padding: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .promo-btn svg {
+        width: 40px;
+        height: 40px;
+      }
+
+      /* Mobile & Narrow MCP Embed Layout: full-width board, panel stacked neatly below */
+      @media (max-width: 860px) {
+        body {
+          padding: 6px;
+        }
+        .app-frame {
+          width: 100%;
+          height: auto;
+          min-height: calc(100dvh - 12px);
+        }
+        .workspace {
+          grid-template-columns: 1fr;
+          flex: initial;
+        }
+        .board-composite {
+          width: 100%;
+          height: auto;
+          --board-size: calc(100vw - 28px);
+        }
+        .board-stage {
+          width: auto;
+          height: auto;
+          aspect-ratio: 1 / 1;
+        }
+        .moves-box {
+          max-height: 180px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app-frame">
+      <!-- Slim 42px Top Bar matching main container width -->
+      <header class="topbar">
+        <div class="brand-row">
+          <span class="brand">KnightSync</span>
+          <span class="opening-inline" id="openingInline">
+            <span class="opening-eco" id="openingEco"></span>
+            <span> · </span>
+            <span id="openingName"></span>
+          </span>
+        </div>
+        <div class="topbar-controls">
+          <div class="clock-presets" id="clockPresets" role="group" aria-label="Clock presets">
+            <button type="button" class="preset-btn" data-mins="3">3m</button>
+            <button type="button" class="preset-btn" data-mins="5">5m</button>
+            <button type="button" class="preset-btn selected" data-mins="10">10m</button>
+          </div>
+          <button type="button" id="btnClockToggle" aria-pressed="false">Clock</button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <!-- Dominant Chessboard Column -->
+        <section class="board-column">
+          <!-- Top Player Strip -->
+          <div class="player-strip" id="topStrip">
+            <div class="player-left">
+              <span class="swatch b" id="topSwatch"></span>
+              <span class="player-name" id="topName">Black</span>
+              <span class="turn-tag" id="topTurn">Turn</span>
+              <span class="captured-row" id="topCaptured"></span>
+              <span class="mat-adv" id="topMat"></span>
+            </div>
+            <span class="player-clock" id="topClock">10:00</span>
+          </div>
+
+          <!-- Flush 14px Eval Bar + Interactive 8x8 Board -->
+          <div class="board-composite" id="boardComposite">
+            <div class="eval-wrap" aria-label="Engine evaluation bar">
+              <div class="eval-white" id="evalWhite"></div>
+              <div class="eval-label" id="evalLabel" style="bottom: 2px; color: #12151a">0.0</div>
+            </div>
+            <div class="board-stage" id="boardStage">
+              <div class="board" id="board" role="grid" aria-label="Interactive chessboard"></div>
+              <svg class="arrow-layer" id="arrowLayer" viewBox="0 0 100 100" aria-hidden="true"></svg>
+
+              <!-- Floating Variation Stepper / Overlay Caption -->
+              <div class="overlay-bar" id="overlayBar">
+                <div class="overlay-info">
+                  <span id="overlayCaption">Tactical Preview</span>
+                  <span class="overlay-step" id="overlayStepLabel"></span>
+                </div>
+                <div class="overlay-btns">
+                  <button id="btnPrevStep" type="button">&lt; Prev</button>
+                  <button id="btnNextStep" type="button">Next &gt;</button>
+                  <button id="btnExitPreview" type="button">Exit Preview</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Player Strip -->
+          <div class="player-strip" id="bottomStrip">
+            <div class="player-left">
+              <span class="swatch w" id="bottomSwatch"></span>
+              <span class="player-name" id="bottomName">White</span>
+              <span class="turn-tag" id="bottomTurn">Turn</span>
+              <span class="captured-row" id="bottomCaptured"></span>
+              <span class="mat-adv" id="bottomMat"></span>
+            </div>
+            <span class="player-clock" id="bottomClock">10:00</span>
+          </div>
+        </section>
+
+        <!-- Compact Right-Hand Panel (stacks below on mobile) -->
+        <aside class="side-panel">
+          <div>
+            <div class="panel-status">
+              <div class="status-title" id="statusTitle">White to move</div>
+              <div class="eval-readout" id="evalReadout">+0.00</div>
+            </div>
+            <div class="panel-meta" id="metaLine">Stockfish 1600 Elo</div>
+          </div>
+
+          <div class="error-bar" id="errorBar" role="alert"></div>
+
+          <div class="moves-box" id="movesBox">
+            <div class="moves-empty">Make a move or call make_move via MCP.</div>
+          </div>
+
+          <form class="san-form" id="sanForm">
+            <input
+              type="text"
+              id="sanInput"
+              class="san-input"
+              placeholder="SAN or UCI (e.g. Nf3, e2e4)"
+              autocomplete="off"
+            />
+            <button type="submit" id="btnPlaySan">Play</button>
+          </form>
+
+          <div class="action-grid">
+            <button id="btnUndo" type="button">Undo</button>
+            <button id="btnAnalyze" type="button">Analyze</button>
+            <button id="btnFlip" type="button">Flip</button>
+          </div>
+
+          <div class="panel-footer">
+            <span id="plyLabel">0 plies</span>
+            <span id="transportLabel">Syncing</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="promo-overlay" id="promoOverlay">
+      <div class="promo-card" id="promoCard"></div>
+    </div>
+
+    <script>
+      (function () {
+        const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"];
+        const SVG_NS = "http://www.w3.org/2000/svg";
+        const PIECE_UNICODE = { q: "♛", r: "♜", b: "♝", n: "♞", p: "♟", k: "♚" };
+
+        const ARROW_COLORS = {
+          green: "rgba(46, 158, 91, 0.9)",
+          yellow: "rgba(229, 174, 48, 0.92)",
+          red: "rgba(220, 68, 76, 0.92)",
+          blue: "rgba(59, 130, 246, 0.92)",
+        };
+
+        const HIGHLIGHT_COLORS = {
+          green: { bg: "rgba(46, 158, 91, 0.34)", ring: "rgba(46, 158, 91, 0.8)" },
+          yellow: { bg: "rgba(229, 174, 48, 0.36)", ring: "rgba(229, 174, 48, 0.84)" },
+          red: { bg: "rgba(220, 68, 76, 0.36)", ring: "rgba(220, 68, 76, 0.86)" },
+          blue: { bg: "rgba(59, 130, 246, 0.34)", ring: "rgba(59, 130, 246, 0.84)" },
+        };
+
+        // Trusted static Staunton SVG piece paths
+        const PIECE_SVG = {
+          wK: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#18181b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0"/></g></svg>',
+          wQ: '<svg class="piece" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#18181b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="9" r="2.5"/><circle cx="22.5" cy="8" r="2.5"/><circle cx="31" cy="9" r="2.5"/><circle cx="39" cy="12" r="2.5"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>',
+          wR: '<svg class="piece" viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#18181b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5" stroke-linecap="butt"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none" stroke-linejoin="miter"/></g></svg>',
+          wB: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#18181b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>',
+          wN: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#18181b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/><circle cx="9.5" cy="25.5" r=".75" fill="#18181b"/><path d="M14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#18181b"/></g></svg>',
+          wP: '<svg class="piece" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#18181b" stroke-width="1.5" stroke-linecap="round"/></svg>',
+          bK: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1c1f26" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1c1f26"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9" stroke="#e5e7eb"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#e5e7eb"/></g></svg>',
+          bQ: '<svg class="piece" viewBox="0 0 45 45"><g fill="#1c1f26" fill-rule="evenodd" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="9" r="2.5"/><circle cx="22.5" cy="8" r="2.5"/><circle cx="31" cy="9" r="2.5"/><circle cx="39" cy="12" r="2.5"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0" fill="none" stroke="#e5e7eb"/></g></svg>',
+          bR: '<svg class="piece" viewBox="0 0 45 45"><g fill="#1c1f26" fill-rule="evenodd" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#e5e7eb" stroke-width="1" stroke-linejoin="miter"/></g></svg>',
+          bB: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#1c1f26" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#e5e7eb" stroke-linejoin="miter"/></g></svg>',
+          bN: '<svg class="piece" viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#1c1f26"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#1c1f26"/><circle cx="9.5" cy="25.5" r=".75" fill="#e5e7eb" stroke="#e5e7eb"/><path d="M14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#e5e7eb" stroke="#e5e7eb"/></g></svg>',
+          bP: '<svg class="piece" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#1c1f26" stroke="#111" stroke-width="1.5" stroke-linecap="round"/></svg>',
+        };
+
+        const isEmbeddedMcpApp = window.parent && window.parent !== window;
+        let orientation = "white";
+        let selectedSquare = null;
+        let busy = false;
+        let previewStep = 0;
+        let lastOverlayTs = null;
+
+        // Clock is OFF / hidden by default
+        let clockEnabled = false;
+        let clockPresetMins = 10;
+
+        let currentState = {
+          fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+          turn: "white",
+          status: "active",
+          isGameOver: false,
+          playerColor: "white",
+          opponent: "stockfish",
+          elo: 1600,
+          inCheck: false,
+          lastMove: null,
+          legalTargets: null,
+          moves: [],
+          captured: { white: [], black: [] },
+          materialBalance: 0,
+          clocks: { whiteMs: 600000, blackMs: 600000, incrementMs: 5000, lastMoveAt: null },
+          evaluation: { cp: 0, mate: null },
+          opening: null,
+          overlay: null,
+        };
+
+        // MCP Apps (SEP-1865) JSON-RPC Bridge
+        let rpcId = 1;
+        const pendingRpc = new Map();
+
+        function sendMcpRequest(method, params) {
+          return new Promise((resolve, reject) => {
+            const id = rpcId++;
+            const timer = setTimeout(() => {
+              pendingRpc.delete(id);
+              reject(new Error("MCP host request timed out"));
+            }, 15000);
+            pendingRpc.set(id, { resolve, reject, timer });
+            window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+          });
+        }
+
+        function sendMcpNotification(method, params) {
+          window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+        }
+
+        window.addEventListener("message", (event) => {
+          const msg = event.data;
+          if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+
+          if (msg.id !== undefined && pendingRpc.has(msg.id)) {
+            const entry = pendingRpc.get(msg.id);
+            clearTimeout(entry.timer);
+            pendingRpc.delete(msg.id);
+            if (msg.error) entry.reject(new Error(msg.error.message || "MCP error"));
+            else entry.resolve(msg.result);
+            return;
+          }
+
+          if (msg.method === "ui/notifications/tool-result" && msg.params) {
+            applyMcpToolResult(msg.params);
+          }
+        });
+
+        function syncPreviewStepper(overlay) {
+          const ts = overlay && overlay.updatedAt ? overlay.updatedAt : null;
+          if (ts !== lastOverlayTs) {
+            lastOverlayTs = ts;
+            if (!overlay) {
+              previewStep = 0;
+              return;
+            }
+            const hasArrowsOrHighlights =
+              (Array.isArray(overlay.arrows) && overlay.arrows.length > 0) ||
+              (Array.isArray(overlay.highlights) && overlay.highlights.length > 0);
+            const hasFrames = Array.isArray(overlay.previewFrames) && overlay.previewFrames.length > 1;
+            // Show arrows/highlights on live position (step 0) when present; otherwise step directly to move 1
+            previewStep = hasFrames && !hasArrowsOrHighlights ? 1 : 0;
+          }
+        }
+
+        function fetchStateFromHttp() {
+          if (!location.protocol.startsWith("http")) return;
+          fetch("/api/state")
+            .then((r) => r.json())
+            .then((data) => applyFullState(data.fullState || data))
+            .catch(() => {});
+        }
+
+        function applyMcpToolResult(payload) {
+          const sc = payload.structuredContent || payload;
+          if (!sc || typeof sc !== "object") return;
+          if (sc.fullState) {
+            applyFullState(sc.fullState);
+            return;
+          }
+          // Compact visualize_board response ({ ok: true, arrows_count, preview_length }) -> refresh full overlay
+          if (sc.ok === true && (sc.arrows_count !== undefined || sc.preview_length !== undefined)) {
+            fetchStateFromHttp();
+            return;
+          }
+          if (sc.fen) {
+            currentState.fen = sc.fen;
+            if (sc.turn) currentState.turn = sc.turn;
+            if (sc.status && sc.status !== "already_applied") currentState.status = sc.status;
+            if (sc.game_status) currentState.status = sc.game_status;
+            if (sc.player_color) {
+              currentState.playerColor = sc.player_color;
+              orientation = sc.player_color;
+            }
+            if (sc.opponent) currentState.opponent = sc.opponent;
+            if (typeof sc.elo === "number") currentState.elo = sc.elo;
+            if (typeof sc.opening === "string") {
+              const parts = sc.opening.split(" ");
+              currentState.opening = { eco: parts[0], name: parts.slice(1).join(" ") };
+            } else if (sc.opening === null) {
+              currentState.opening = null;
+            }
+            if (Array.isArray(sc.last_moves)) {
+              currentState.moves = sc.last_moves.map((san) => ({ san }));
+            }
+            if (sc.eval_cp !== undefined || sc.eval_mate !== undefined) {
+              currentState.evaluation = { cp: sc.eval_cp ?? 0, mate: sc.eval_mate ?? null };
+            }
+            if (sc.uci && sc.uci.length >= 4) {
+              currentState.lastMove = { from: sc.uci.slice(0, 2), to: sc.uci.slice(2, 4), san: sc.san || "" };
+            }
+            if (sc.engine_reply && sc.engine_reply.uci) {
+              currentState.lastMove = {
+                from: sc.engine_reply.uci.slice(0, 2),
+                to: sc.engine_reply.uci.slice(2, 4),
+                san: sc.engine_reply.san || "",
+              };
+            }
+            currentState.inCheck = currentState.status === "check" || currentState.status === "checkmate";
+            selectedSquare = null;
+            render();
+          }
+        }
+
+        function applyFullState(state) {
+          if (!state || !state.fen) return;
+          const prevGameId = currentState.gameId;
+          currentState = state;
+          if (prevGameId !== state.gameId && state.playerColor) {
+            orientation = state.playerColor;
+          }
+          syncPreviewStepper(state.overlay || null);
+          selectedSquare = null;
+          render();
+        }
+
+        function parseFenPieces(fen) {
+          const map = {};
+          const boardPart = (fen || "").split(" ")[0] || "";
+          const rows = boardPart.split("/");
+          for (let r = 0; r < 8 && r < rows.length; r++) {
+            let fileIdx = 0;
+            for (const ch of rows[r]) {
+              if (ch >= "1" && ch <= "8") {
+                fileIdx += Number(ch);
+              } else {
+                const color = ch === ch.toUpperCase() ? "w" : "b";
+                const piece = ch.toUpperCase();
+                map[FILES[fileIdx] + RANKS[r]] = color + piece;
+                fileIdx++;
+              }
+            }
+          }
+          return map;
+        }
+
+        function sqCenter(sq) {
+          if (!sq || sq.length < 2) return null;
+          const f = FILES.indexOf(sq[0]);
+          const r = RANKS.indexOf(sq[1]);
+          if (f === -1 || r === -1) return null;
+          const col = orientation === "white" ? f : 7 - f;
+          const row = orientation === "white" ? r : 7 - r;
+          return { x: col * 12.5 + 6.25, y: row * 12.5 + 6.25 };
+        }
+
+        function formatClock(ms) {
+          const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+          const mins = Math.floor(totalSec / 60);
+          const secs = totalSec % 60;
+          return mins + ":" + String(secs).padStart(2, "0");
+        }
+
+        function showError(msg) {
+          const el = document.getElementById("errorBar");
+          if (!msg) {
+            el.style.display = "none";
+            el.textContent = "";
+          } else {
+            el.style.display = "block";
+            el.textContent = msg;
+          }
+        }
+
+        async function callAction(toolName, args) {
+          if (busy) return;
+          busy = true;
+          showError("");
+          updateButtons();
+
+          try {
+            if (isEmbeddedMcpApp && !location.protocol.startsWith("http")) {
+              const res = await sendMcpRequest("tools/call", { name: toolName, arguments: args });
+              if (res && res.isError) {
+                const errText = res.content && res.content[0] && res.content[0].text;
+                showError(errText || "Move rejected");
+              } else if (res) {
+                applyMcpToolResult(res);
+              }
+            } else if (isEmbeddedMcpApp) {
+              try {
+                const res = await sendMcpRequest("tools/call", { name: toolName, arguments: args });
+                if (res && res.isError) {
+                  const errText = res.content && res.content[0] && res.content[0].text;
+                  showError(errText || "Move rejected");
+                } else if (res) {
+                  applyMcpToolResult(res);
+                }
+              } catch {
+                await callHttpEndpoint(toolName, args);
+              }
+            } else {
+              await callHttpEndpoint(toolName, args);
+            }
+          } catch (err) {
+            showError(err && err.message ? err.message : "Communication error");
+          } finally {
+            busy = false;
+            updateButtons();
+          }
+        }
+
+        async function callHttpEndpoint(toolName, args) {
+          let endpoint = "/api/state";
+          let method = "GET";
+          let body = undefined;
+          if (toolName === "make_move") {
+            endpoint = "/api/move";
+            method = "POST";
+            body = JSON.stringify(args);
+          } else if (toolName === "undo_move") {
+            endpoint = "/api/undo";
+            method = "POST";
+            body = JSON.stringify(args);
+          } else if (toolName === "analyze_position") {
+            endpoint = "/api/analyze";
+            method = "POST";
+            body = JSON.stringify(args);
+          } else if (toolName === "visualize_board") {
+            endpoint = "/api/visualize";
+            method = "POST";
+            body = JSON.stringify(args);
+          }
+          const resp = await fetch(endpoint, {
+            method,
+            headers: body ? { "Content-Type": "application/json" } : undefined,
+            body,
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            showError(data.error || "Action failed");
+          } else if (data.fullState) {
+            applyFullState(data.fullState);
+          }
+        }
+
+        function askPromotion(color) {
+          return new Promise((resolve) => {
+            const overlay = document.getElementById("promoOverlay");
+            const card = document.getElementById("promoCard");
+            card.replaceChildren();
+            ["q", "r", "b", "n"].forEach((p) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "promo-btn";
+              btn.setAttribute("aria-label", "Promote to " + p.toUpperCase());
+              btn.innerHTML = PIECE_SVG[color + p.toUpperCase()];
+              btn.onclick = () => {
+                overlay.style.display = "none";
+                resolve(p);
+              };
+              card.appendChild(btn);
+            });
+            overlay.style.display = "flex";
+          });
+        }
+
+        async function handleSquareClick(sq, pieces, isPreviewing) {
+          if (busy || isPreviewing) return;
+          const piece = pieces[sq];
+          const turnPrefix = currentState.turn === "white" ? "w" : "b";
+
+          if (!selectedSquare) {
+            if (piece && piece[0] === turnPrefix) {
+              selectedSquare = sq;
+              render();
+            }
+            return;
+          }
+
+          if (selectedSquare === sq) {
+            selectedSquare = null;
+            render();
+            return;
+          }
+
+          if (piece && piece[0] === turnPrefix) {
+            selectedSquare = sq;
+            render();
+            return;
+          }
+
+          const from = selectedSquare;
+          const movingPiece = pieces[from];
+          selectedSquare = null;
+          render();
+
+          let promo = "";
+          if (
+            movingPiece &&
+            movingPiece[1] === "P" &&
+            ((movingPiece[0] === "w" && sq[1] === "8") || (movingPiece[0] === "b" && sq[1] === "1"))
+          ) {
+            promo = await askPromotion(movingPiece[0]);
+          }
+
+          await callAction("make_move", { move: from + sq + promo });
+        }
+
+        function updateButtons() {
+          document.getElementById("btnUndo").disabled = busy || !(currentState.moves && currentState.moves.length);
+          document.getElementById("btnAnalyze").disabled = busy;
+          document.getElementById("btnPlaySan").disabled = busy;
+        }
+
+        function renderClocks() {
+          const clocks = currentState.clocks || {
+            whiteMs: clockPresetMins * 60000,
+            blackMs: clockPresetMins * 60000,
+            lastMoveAt: null,
+          };
+          let wMs = clocks.whiteMs;
+          let bMs = clocks.blackMs;
+          if (!currentState.isGameOver && clocks.lastMoveAt && currentState.moves && currentState.moves.length > 0) {
+            const elapsed = Math.max(0, Date.now() - clocks.lastMoveAt);
+            if (currentState.turn === "white") wMs = Math.max(0, wMs - elapsed);
+            else bMs = Math.max(0, bMs - elapsed);
+          }
+
+          const topSide = orientation === "white" ? "black" : "white";
+          const bottomSide = orientation;
+          const topEl = document.getElementById("topClock");
+          const botEl = document.getElementById("bottomClock");
+
+          topEl.classList.toggle("visible", clockEnabled);
+          botEl.classList.toggle("visible", clockEnabled);
+          topEl.classList.toggle("running", clockEnabled && !currentState.isGameOver && currentState.turn === topSide);
+          botEl.classList.toggle("running", clockEnabled && !currentState.isGameOver && currentState.turn === bottomSide);
+          topEl.textContent = formatClock(topSide === "white" ? wMs : bMs);
+          botEl.textContent = formatClock(bottomSide === "white" ? wMs : bMs);
+        }
+
+        function renderPlayerStrips() {
+          const sides = [
+            { side: orientation === "white" ? "black" : "white", prefix: "top" },
+            { side: orientation, prefix: "bottom" },
+          ];
+
+          sides.forEach(({ side, prefix }) => {
+            const isUser = currentState.playerColor === side;
+            const label = isUser
+              ? "You (" + (side === "white" ? "White" : "Black") + ")"
+              : currentState.opponent === "stockfish"
+                ? "Stockfish · " + currentState.elo
+                : "MCP / LLM";
+
+            const swatch = document.getElementById(prefix + "Swatch");
+            swatch.className = "swatch " + (side === "white" ? "w" : "b");
+            document.getElementById(prefix + "Name").textContent = label;
+            const turnTag = document.getElementById(prefix + "Turn");
+            turnTag.classList.toggle("active", !currentState.isGameOver && currentState.turn === side);
+
+            const cap = (currentState.captured && currentState.captured[side]) || [];
+            document.getElementById(prefix + "Captured").textContent = cap.map((p) => PIECE_UNICODE[p] || "").join("");
+
+            const bal = currentState.materialBalance || 0;
+            const adv = side === "white" ? (bal > 0 ? "+" + bal : "") : bal < 0 ? "+" + Math.abs(bal) : "";
+            document.getElementById(prefix + "Mat").textContent = adv;
+          });
+
+          renderClocks();
+        }
+
+        function renderEval() {
+          const ev = currentState.evaluation || { cp: 0, mate: null };
+          let whitePct = 50;
+          let compactLabel = "0.0";
+          let fullLabel = "+0.00";
+
+          if (ev.mate !== null && ev.mate !== undefined) {
+            whitePct = ev.mate > 0 ? 96 : 4;
+            compactLabel = (ev.mate > 0 ? "M" : "-M") + Math.abs(ev.mate);
+            fullLabel = compactLabel;
+          } else {
+            const cp = ev.cp || 0;
+            whitePct = Math.max(5, Math.min(95, 50 + 50 * (2 / (1 + Math.exp(-0.004 * cp)) - 1)));
+            compactLabel = Math.abs(cp / 100).toFixed(1);
+            fullLabel = (cp >= 0 ? "+" : "") + (cp / 100).toFixed(2);
+          }
+
+          const bar = document.getElementById("evalWhite");
+          const lbl = document.getElementById("evalLabel");
+          bar.style.height = (orientation === "white" ? whitePct : 100 - whitePct) + "%";
+          lbl.textContent = compactLabel;
+          const favorsWhite = ev.mate !== null && ev.mate !== undefined ? ev.mate > 0 : (ev.cp || 0) >= 0;
+          const putAtBottom = favorsWhite ? orientation === "white" : orientation === "black";
+
+          if (putAtBottom) {
+            lbl.style.bottom = "3px";
+            lbl.style.top = "auto";
+            lbl.style.color = favorsWhite ? "#12151a" : "#f1f3f5";
+          } else {
+            lbl.style.top = "3px";
+            lbl.style.bottom = "auto";
+            lbl.style.color = favorsWhite ? "#12151a" : "#f1f3f5";
+          }
+
+          document.getElementById("evalReadout").textContent = fullLabel;
+        }
+
+        function renderArrows(arrows) {
+          const svg = document.getElementById("arrowLayer");
+          svg.replaceChildren();
+          if (!arrows || arrows.length === 0) return;
+
+          const defs = document.createElementNS(SVG_NS, "defs");
+          Object.keys(ARROW_COLORS).forEach((color) => {
+            const marker = document.createElementNS(SVG_NS, "marker");
+            marker.setAttribute("id", "ah-" + color);
+            marker.setAttribute("markerWidth", "4.2");
+            marker.setAttribute("markerHeight", "4.2");
+            marker.setAttribute("refX", "2.5");
+            marker.setAttribute("refY", "2.1");
+            marker.setAttribute("orient", "auto");
+            const poly = document.createElementNS(SVG_NS, "polygon");
+            poly.setAttribute("points", "0 0.2, 4.2 2.1, 0 4");
+            poly.setAttribute("fill", ARROW_COLORS[color]);
+            marker.appendChild(poly);
+            defs.appendChild(marker);
+          });
+          svg.appendChild(defs);
+
+          arrows.forEach((a) => {
+            const p1 = sqCenter(a.from);
+            const p2 = sqCenter(a.to);
+            if (!p1 || !p2) return;
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy);
+            if (len < 0.01) return;
+            const ux = dx / len;
+            const uy = dy / len;
+            const color = ARROW_COLORS[a.color] ? a.color : "green";
+            const line = document.createElementNS(SVG_NS, "line");
+            line.setAttribute("x1", String(p1.x + ux * 1.6));
+            line.setAttribute("y1", String(p1.y + uy * 1.6));
+            line.setAttribute("x2", String(p2.x - ux * 3.2));
+            line.setAttribute("y2", String(p2.y - uy * 3.2));
+            line.setAttribute("stroke", ARROW_COLORS[color]);
+            line.setAttribute("stroke-width", "2.35");
+            line.setAttribute("stroke-linecap", "round");
+            line.setAttribute("marker-end", "url(#ah-" + color + ")");
+            svg.appendChild(line);
+          });
+        }
+
+        function renderMoves() {
+          const box = document.getElementById("movesBox");
+          box.replaceChildren();
+          const moves = currentState.moves || [];
+          document.getElementById("plyLabel").textContent = moves.length + (moves.length === 1 ? " ply" : " plies");
+
+          if (moves.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "moves-empty";
+            empty.textContent = "Make a move or call make_move via MCP.";
+            box.appendChild(empty);
+            return;
+          }
+
+          for (let i = 0; i < moves.length; i += 2) {
+            const row = document.createElement("div");
+            row.className = "move-row";
+
+            const num = document.createElement("span");
+            num.className = "move-num";
+            num.textContent = Math.floor(i / 2) + 1 + ".";
+
+            const w = document.createElement("span");
+            w.className = "move-w";
+            w.textContent = moves[i].san || moves[i];
+
+            const b = document.createElement("span");
+            b.className = "move-b";
+            b.textContent = moves[i + 1] ? moves[i + 1].san || moves[i + 1] : "";
+
+            row.appendChild(num);
+            row.appendChild(w);
+            row.appendChild(b);
+            box.appendChild(row);
+          }
+
+          box.scrollTop = box.scrollHeight;
+        }
+
+        function render() {
+          const overlay = currentState.overlay || null;
+          const frames = overlay && Array.isArray(overlay.previewFrames) ? overlay.previewFrames : [];
+          const hasPreview = frames.length > 1;
+          const clamped = hasPreview ? Math.max(0, Math.min(previewStep, frames.length - 1)) : 0;
+          const activeFrame = hasPreview ? frames[clamped] : null;
+          const isSteppingHypothetical = Boolean(activeFrame && clamped > 0);
+          const displayFen = activeFrame ? activeFrame.fen : currentState.fen;
+          const displayLast = isSteppingHypothetical
+            ? activeFrame.from && activeFrame.to
+              ? { from: activeFrame.from, to: activeFrame.to }
+              : null
+            : currentState.lastMove;
+
+          document.getElementById("boardComposite").classList.toggle("previewing", isSteppingHypothetical);
+
+          const highlightMap = {};
+          if (overlay && clamped === 0 && Array.isArray(overlay.highlights)) {
+            overlay.highlights.forEach((h) => {
+              highlightMap[h.square.toLowerCase()] = h.color || "green";
+            });
+          }
+
+          const boardEl = document.getElementById("board");
+          boardEl.replaceChildren();
+          const pieces = parseFenPieces(displayFen);
+          const displayRanks = orientation === "white" ? RANKS : [...RANKS].reverse();
+          const displayFiles = orientation === "white" ? FILES : [...FILES].reverse();
+          const legalSet = new Set(
+            !isSteppingHypothetical && currentState.legalTargets && selectedSquare && currentState.legalTargets[selectedSquare]
+              ? currentState.legalTargets[selectedSquare]
+              : []
+          );
+          const kingKey = currentState.turn === "white" ? "wK" : "bK";
+
+          displayRanks.forEach((rank, rIdx) => {
+            displayFiles.forEach((file, fIdx) => {
+              const sq = file + rank;
+              const isLight = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
+              const cell = document.createElement("div");
+              cell.className = "sq " + (isLight ? "light" : "dark");
+              cell.dataset.sq = sq;
+
+              if (displayLast && (displayLast.from === sq || displayLast.to === sq)) {
+                cell.classList.add("last");
+              }
+              if (!isSteppingHypothetical && selectedSquare === sq) {
+                cell.classList.add("selected");
+              }
+              if (!isSteppingHypothetical && currentState.inCheck && pieces[sq] === kingKey) {
+                cell.classList.add("check");
+              }
+
+              if (highlightMap[sq]) {
+                const c = HIGHLIGHT_COLORS[highlightMap[sq]] || HIGHLIGHT_COLORS.green;
+                const hl = document.createElement("div");
+                hl.className = "sq-highlight";
+                hl.style.backgroundColor = c.bg;
+                hl.style.boxShadow = "inset 0 0 0 3px " + c.ring;
+                cell.appendChild(hl);
+              }
+
+              if (fIdx === 0) {
+                const c = document.createElement("span");
+                c.className = "coord coord-rank";
+                c.textContent = rank;
+                cell.appendChild(c);
+              }
+              if (rIdx === 7) {
+                const c = document.createElement("span");
+                c.className = "coord coord-file";
+                c.textContent = file;
+                cell.appendChild(c);
+              }
+
+              if (pieces[sq] && PIECE_SVG[pieces[sq]]) {
+                cell.insertAdjacentHTML("beforeend", PIECE_SVG[pieces[sq]]);
+              }
+
+              if (legalSet.has(sq)) {
+                const marker = document.createElement("div");
+                marker.className = pieces[sq] ? "ring" : "dot";
+                cell.appendChild(marker);
+              }
+
+              cell.addEventListener("click", () => handleSquareClick(sq, pieces, isSteppingHypothetical));
+              boardEl.appendChild(cell);
+            });
+          });
+
+          const arrowsToShow =
+            overlay && clamped === 0
+              ? overlay.arrows || []
+              : isSteppingHypothetical && activeFrame.from && activeFrame.to
+                ? [{ from: activeFrame.from, to: activeFrame.to, color: "blue" }]
+                : [];
+          renderArrows(arrowsToShow);
+
+          // Live ECO Opening in slim topbar
+          const openingEl = document.getElementById("openingInline");
+          if (currentState.opening && currentState.opening.eco) {
+            document.getElementById("openingEco").textContent = currentState.opening.eco;
+            document.getElementById("openingName").textContent = currentState.opening.name || "";
+            openingEl.style.display = "inline";
+          } else {
+            openingEl.style.display = "none";
+          }
+
+          // Floating variation stepper / overlay bar
+          const overlayBar = document.getElementById("overlayBar");
+          const hasAnyOverlay = Boolean(
+            overlay &&
+              ((overlay.arrows && overlay.arrows.length) ||
+                (overlay.highlights && overlay.highlights.length) ||
+                hasPreview ||
+                overlay.label)
+          );
+          if (hasAnyOverlay) {
+            overlayBar.style.display = "flex";
+            document.getElementById("overlayCaption").textContent =
+              overlay.label || (hasPreview ? "Variation Preview" : "Tactical Overlay");
+            document.getElementById("overlayStepLabel").textContent = hasPreview
+              ? clamped === 0
+                ? "Live (0/" + (frames.length - 1) + ")"
+                : "Step " + clamped + "/" + (frames.length - 1) + " (" + activeFrame.san + ")"
+              : "";
+            const prevBtn = document.getElementById("btnPrevStep");
+            const nextBtn = document.getElementById("btnNextStep");
+            prevBtn.style.display = hasPreview ? "inline-block" : "none";
+            nextBtn.style.display = hasPreview ? "inline-block" : "none";
+            prevBtn.disabled = clamped <= 0;
+            nextBtn.disabled = clamped >= frames.length - 1;
+            document.getElementById("btnExitPreview").textContent = hasPreview ? "Exit Preview" : "Clear";
+          } else {
+            overlayBar.style.display = "none";
+          }
+
+          const turnName = currentState.turn === "white" ? "White to move" : "Black to move";
+          const statusMap = {
+            active: turnName,
+            check: turnName + " · Check",
+            checkmate: "Checkmate",
+            stalemate: "Stalemate",
+            draw_repetition: "Draw · Repetition",
+            draw_fifty_move: "Draw · 50-move",
+            draw_insufficient: "Draw · Insufficient",
+          };
+          document.getElementById("statusTitle").textContent = statusMap[currentState.status] || turnName;
+          document.getElementById("metaLine").textContent =
+            (currentState.opponent === "stockfish" ? "Stockfish " + currentState.elo + " Elo" : "LLM Opponent") +
+            (currentState.opening ? " · " + currentState.opening.eco + " " + currentState.opening.name : "");
+
+          renderPlayerStrips();
+          renderMoves();
+          renderEval();
+          updateButtons();
+        }
+
+        // Clock Toggle (default OFF) + 3m / 5m / 10m presets
+        const clockToggleBtn = document.getElementById("btnClockToggle");
+        const clockPresetsEl = document.getElementById("clockPresets");
+        clockToggleBtn.addEventListener("click", () => {
+          clockEnabled = !clockEnabled;
+          clockToggleBtn.classList.toggle("active-toggle", clockEnabled);
+          clockToggleBtn.setAttribute("aria-pressed", String(clockEnabled));
+          clockToggleBtn.textContent = clockEnabled ? "Clock On" : "Clock";
+          clockPresetsEl.classList.toggle("visible", clockEnabled);
+          renderClocks();
+        });
+
+        clockPresetsEl.querySelectorAll(".preset-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mins = Number(btn.getAttribute("data-mins")) || 10;
+            clockPresetMins = mins;
+            clockPresetsEl.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("selected", b === btn));
+            if (location.protocol.startsWith("http")) {
+              fetch("/api/clock", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ minutes: mins }),
+              })
+                .then((r) => r.json())
+                .then((d) => {
+                  if (d && d.fullState) applyFullState(d.fullState);
+                })
+                .catch(() => {});
+            } else {
+              currentState.clocks = {
+                whiteMs: mins * 60000,
+                blackMs: mins * 60000,
+                incrementMs: mins <= 3 ? 2000 : mins <= 5 ? 3000 : 5000,
+                lastMoveAt: Date.now(),
+              };
+              renderClocks();
+            }
+          });
+        });
+
+        document.getElementById("btnFlip").addEventListener("click", () => {
+          orientation = orientation === "white" ? "black" : "white";
+          render();
+        });
+        document.getElementById("btnUndo").addEventListener("click", () => callAction("undo_move", { steps: 1 }));
+        document.getElementById("btnAnalyze").addEventListener("click", () => callAction("analyze_position", { depth: 12 }));
+        document.getElementById("sanForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const input = document.getElementById("sanInput");
+          const move = input.value.trim();
+          if (!move) return;
+          await callAction("make_move", { move });
+          input.value = "";
+        });
+
+        document.getElementById("btnPrevStep").addEventListener("click", () => {
+          previewStep = Math.max(0, previewStep - 1);
+          render();
+        });
+        document.getElementById("btnNextStep").addEventListener("click", () => {
+          const frames = (currentState.overlay && currentState.overlay.previewFrames) || [];
+          previewStep = Math.min(Math.max(0, frames.length - 1), previewStep + 1);
+          render();
+        });
+        document.getElementById("btnExitPreview").addEventListener("click", () => {
+          previewStep = 0;
+          callAction("visualize_board", { clear: true });
+        });
+
+        window.addEventListener("keydown", (e) => {
+          const frames = (currentState.overlay && currentState.overlay.previewFrames) || [];
+          if (frames.length <= 1) return;
+          if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            previewStep = Math.max(0, previewStep - 1);
+            render();
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            previewStep = Math.min(frames.length - 1, previewStep + 1);
+            render();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            previewStep = 0;
+            callAction("visualize_board", { clear: true });
+          }
+        });
+
+        setInterval(() => {
+          if (clockEnabled) renderClocks();
+        }, 500);
+
+        let wsRetryTimer = null;
+        function connectStandaloneRealtime() {
+          if (!location.protocol.startsWith("http")) return;
+          fetchStateFromHttp();
+          const proto = location.protocol === "https:" ? "wss:" : "ws:";
+          const ws = new WebSocket(proto + "//" + location.host + "/ws");
+          ws.onopen = () => {
+            document.getElementById("transportLabel").textContent = isEmbeddedMcpApp ? "MCP + WS" : "Live WS";
+          };
+          ws.onmessage = (ev) => {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg && msg.state) applyFullState(msg.state);
+            } catch {}
+          };
+          ws.onclose = () => {
+            document.getElementById("transportLabel").textContent = "Reconnecting";
+            if (wsRetryTimer) clearTimeout(wsRetryTimer);
+            wsRetryTimer = setTimeout(connectStandaloneRealtime, 2000);
+          };
+        }
+
+        render();
+
+        if (isEmbeddedMcpApp) {
+          document.getElementById("transportLabel").textContent = "MCP App";
+          sendMcpRequest("ui/initialize", {
+            appInfo: { name: "knightsync-chess-board", version: "1.1.0" },
+            appCapabilities: {},
+            protocolVersion: "2026-01-26",
+          })
+            .then(() => {
+              sendMcpNotification("ui/notifications/initialized", {});
+              return callAction("get_state", {});
+            })
+            .catch(() => {});
+          // Also subscribe to live WS when served over HTTP so visualize_board pushes immediately
+          if (location.protocol.startsWith("http")) {
+            connectStandaloneRealtime();
+          }
+        } else if (location.protocol.startsWith("http")) {
+          connectStandaloneRealtime();
+        }
+      })();
+    </script>
+  </body>
+</html>

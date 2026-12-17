@@ -1,0 +1,6 @@
+{
+  "name": "KnightSync Chess MCP",
+  "description": "Stateful live interactive Chess MCP server with Stockfish evaluation, MCP Apps inline board (SEP-1865), and real-time WebSocket web view.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
